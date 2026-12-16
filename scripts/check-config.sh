@@ -32,7 +32,7 @@ fi
 
 for p in luci luci-app-passwall xray-core tailscale kmod-tun dnsmasq-full ip-full curl ca-certificates \
 	ethtool ppp ppp-mod-pppoe odhcp6c odhcpd-ipv6only firewall4 kmod-nft-tproxy kmod-nft-socket \
-	chinadns-ng dns2socks ipt2socks; do
+	chinadns-ng dns2socks ipt2socks e2fsprogs mkf2fs f2fsck; do
 	y "PACKAGE_$p"
 done
 for p in tcpdump iperf3 kmod-wireguard wireguard-tools; do ym "PACKAGE_$p"; done

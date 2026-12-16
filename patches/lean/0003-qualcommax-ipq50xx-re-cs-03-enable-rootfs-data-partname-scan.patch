@@ -1,0 +1,13 @@
+diff --git a/target/linux/qualcommax/dts/ipq5018-re-cs-03.dts b/target/linux/qualcommax/dts/ipq5018-re-cs-03.dts
+index 68bad80b8..f342c6d41 100644
+--- a/target/linux/qualcommax/dts/ipq5018-re-cs-03.dts
++++ b/target/linux/qualcommax/dts/ipq5018-re-cs-03.dts
+@@ -30,7 +30,7 @@
+ 
+ 	chosen {
+ 		stdout-path = "serial0";
+-		bootargs-append = " swiotlb=1 coherent_pool=2M";
++		bootargs-append = " swiotlb=1 coherent_pool=2M fstools_partname_fallback_scan=1";
+ 	};
+ 
+ 	reserved-memory {
