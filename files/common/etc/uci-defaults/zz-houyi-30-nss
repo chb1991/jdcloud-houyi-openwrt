@@ -1,0 +1,22 @@
+#!/bin/sh
+# Houyi defaults (3/6): NSS / ECM policy.
+# @ECM_DEFAULT@ is substituted by the build workflow ("enabled" or "disabled").
+
+ECM_DEFAULT='@ECM_DEFAULT@'
+case "$ECM_DEFAULT" in
+	enabled|disabled) ;;
+	*) ECM_DEFAULT='enabled' ;;
+esac
+
+# Lean ships /etc/init.d/qca-nss-ecm with a deliberately broken shebang so it
+# is NOT enabled at build time. Decide explicitly here.
+if [ -x /etc/init.d/qca-nss-ecm ]; then
+	if [ "$ECM_DEFAULT" = "enabled" ]; then
+		/etc/init.d/qca-nss-ecm enable
+	else
+		/etc/init.d/qca-nss-ecm disable
+	fi
+fi
+
+[ -x /etc/init.d/houyi-nss-guard ] && /etc/init.d/houyi-nss-guard enable
+exit 0

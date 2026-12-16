@@ -1,0 +1,13 @@
+#!/bin/sh
+# Houyi defaults (6/6): make sure heavy / unwanted services are not running
+# even if a package slipped in through a dependency.
+for s in miniupnpd vsftpd samba samba4 ksmbd ddns nlbwmon vlmcsd dockerd minidlna aria2 \
+	qbittorrent transmission adbyby fogvdn; do
+	[ -x "/etc/init.d/$s" ] && /etc/init.d/$s disable 2>/dev/null
+done
+
+# No scheduled reboot, no auto firmware update: drop such cron lines if any.
+if [ -f /etc/crontabs/root ]; then
+	sed -i -e '/reboot/d' -e '/sysupgrade/d' /etc/crontabs/root
+fi
+exit 0

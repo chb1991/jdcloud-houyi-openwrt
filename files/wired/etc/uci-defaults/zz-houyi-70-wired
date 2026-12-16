@@ -1,0 +1,7 @@
+#!/bin/sh
+# Wired NSS edition: no Wi-Fi stack is installed. Remove any stale wireless
+# config (e.g. carried over by a config restore) so nothing tries to use it.
+if [ -f /etc/config/wireless ] && [ ! -d /sys/class/ieee80211 ]; then
+	rm -f /etc/config/wireless
+fi
+exit 0

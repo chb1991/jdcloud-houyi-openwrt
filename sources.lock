@@ -1,0 +1,28 @@
+# =============================================================================
+# sources.lock — pinned, reproducible inputs (edit deliberately, never "latest")
+# Format: KEY=VALUE, read by scripts/prepare-source.sh and the CI workflow.
+# All commits verified on 2026-12-15 (see docs/01-source-audit.md).
+# =============================================================================
+
+# ---- Primary: Lean LEDE -----------------------------------------------------
+LEDE_REPO=https://github.com/coolsnowwolf/lede.git
+LEDE_COMMIT=acdca39b55fe9c15d4c1a06f8bfdb41a3e72b66a
+# acdca39b5 2026-12-15 "kernel: bump 7.3 to 7.3.9" (qualcommax default 6.18, testing 6.12)
+
+# Feeds (Lean feeds.conf.default, each pinned to a commit)
+FEED_PACKAGES=https://github.com/coolsnowwolf/packages.git^e8415a246fc3e22dd2d1fe84f7c7edf86354bb4f
+FEED_LUCI=https://github.com/coolsnowwolf/luci.git^583c927725466c9cc78569471f11a47e16a42fe6
+FEED_ROUTING=https://github.com/coolsnowwolf/routing.git^2d0f967bd6bd95d4c0d3c330e4713e79d75b4c54
+FEED_TELEPHONY=https://github.com/coolsnowwolf/telephony.git^d3bcb153813b1ff34b3dd0f1bf0dc913984f2921
+# helloworld is kept ONLY because PassWall's nftables mode needs ipt2socks;
+# luci-app-ssr-plus from this feed is explicitly disabled in the configs.
+FEED_HELLOWORLD=https://github.com/fw876/helloworld.git^b4f279102c3a0a26d1b330f992925b87b3c8247f
+
+# ---- Fallback (NOT used unless source=backup-nss-edma is chosen) ------------
+# OpenWrt main + NSS for IPQ50xx (kuncy7) + device patch from pmyy-wt.
+BACKUP_REPO=https://github.com/kuncy7/openwrt-nss-edma.git
+BACKUP_COMMIT=5b38de02a196ddc12170a6826cdc9997ce388f71
+BACKUP_NSS_FEED=https://github.com/kuncy7/nss-packages.git^d52b55b982b8e1b61e7764aeb77faaf594ae4857
+BACKUP_DEVICE_PATCH_REPO=https://github.com/pmyy-wt/jdc_re-cs-03.git
+BACKUP_DEVICE_PATCH_COMMIT=37753b786ba019e52815557971160b54b97e8f0b
+BACKUP_DEVICE_PATCH_FILE=patches/re-cs-03_nss-edma.patch

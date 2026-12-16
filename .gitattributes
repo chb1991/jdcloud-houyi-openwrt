@@ -1,0 +1,11 @@
+# Force LF line endings for all OpenWrt target files, scripts, patches and configs
+# so Windows git checkouts (core.autocrlf=true) never corrupt router scripts or patches.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.bin binary
+*.itb binary
+*.ipk binary
+*.apk binary
+*.gz binary
+*.xz binary
+*.zst binary

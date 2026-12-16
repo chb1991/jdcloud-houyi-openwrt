@@ -1,0 +1,14 @@
+{
+	"houyi-monitor": {
+		"description": "Read-only device metrics for LuCI and Homelab Portal (no write access)",
+		"read": {
+			"ubus": {
+				"houyi": [ "status", "nss", "ports" ],
+				"system": [ "board", "info" ],
+				"network.interface": [ "dump", "status" ],
+				"network.device": [ "status" ],
+				"luci": [ "getRealtimeStats", "getConntrackList" ]
+			}
+		}
+	}
+}

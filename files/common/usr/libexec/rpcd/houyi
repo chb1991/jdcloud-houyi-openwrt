@@ -1,0 +1,119 @@
+#!/bin/sh
+# rpcd exec plugin -> ubus object "houyi" (read-only metrics).
+# Requires an authenticated ubus session (LuCI login or an rpcd login user
+# granted the "houyi-monitor" ACL). Nothing here is reachable anonymously.
+#
+#   ubus call houyi status   cpu/mem/load/uptime/temperature/storage/firmware
+#   ubus call houyi nss      NSS/ECM module + acceleration state
+#   ubus call houyi ports    WAN/LAN link, speed, duplex, byte counters
+
+. /usr/share/libubox/jshn.sh
+
+num() { case "$1" in ''|*[!0-9]*) echo 0 ;; *) echo "$1" ;; esac; }
+
+m_status() {
+	local up load1 load5 load15 mt mf ma t z name temp used avail
+	json_init
+	read up _ < /proc/uptime
+	json_add_int uptime "${up%%.*}"
+	read load1 load5 load15 _ < /proc/loadavg
+	json_add_string load1 "$load1"; json_add_string load5 "$load5"; json_add_string load15 "$load15"
+	json_add_int cpus "$(grep -c '^processor' /proc/cpuinfo)"
+	mt=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
+	mf=$(awk '/^MemFree:/{print $2}' /proc/meminfo)
+	ma=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)
+	json_add_object memory_kib
+	json_add_int total "$(num "$mt")"; json_add_int free "$(num "$mf")"; json_add_int available "$(num "$ma")"
+	json_close_object
+	# cpu busy % over 1 s
+	set -- $(head -n1 /proc/stat); a_idle=$5; a_tot=0; shift; for v in "$@"; do a_tot=$((a_tot + v)); done
+	sleep 1
+	set -- $(head -n1 /proc/stat); b_idle=$5; b_tot=0; shift; for v in "$@"; do b_tot=$((b_tot + v)); done
+	dt=$((b_tot - a_tot)); di=$((b_idle - a_idle))
+	[ "$dt" -gt 0 ] && json_add_int cpu_busy_pct $(( (100 * (dt - di)) / dt ))
+	json_add_array temperatures
+	for z in /sys/class/thermal/thermal_zone*; do
+		[ -r "$z/temp" ] || continue
+		json_add_object
+		json_add_string zone "$(cat "$z/type" 2>/dev/null)"
+		json_add_int millicelsius "$(num "$(cat "$z/temp" 2>/dev/null)")"
+		json_close_object
+	done
+	json_close_array
+	set -- $(df -k /overlay 2>/dev/null | awk 'NR==2{print $2, $3, $4}')
+	json_add_object overlay_kib
+	json_add_int total "$(num "$1")"; json_add_int used "$(num "$2")"; json_add_int avail "$(num "$3")"
+	json_close_object
+	json_add_string kernel "$(uname -r)"
+	[ -r /etc/houyi_build ] && json_add_string build "$(head -n1 /etc/houyi_build)"
+	json_dump
+}
+
+m_nss() {
+	json_init
+	for m in qca_ssdk qca_nss_dp qca_nss_drv ecm; do
+		[ -d "/sys/module/$m" ] && json_add_boolean "$m" 1 || json_add_boolean "$m" 0
+	done
+	E=/sys/kernel/debug/ecm
+	if [ -d "$E" ]; then
+		json_add_boolean ecm_running 1
+		json_add_string ipv4_stopped "$(cat $E/front_end_ipv4_stop 2>/dev/null)"
+		json_add_string ipv6_stopped "$(cat $E/front_end_ipv6_stop 2>/dev/null)"
+		[ -r "$E/ecm_db/connection_count_simple" ] && \
+			json_add_int ecm_connections "$(num "$(cat $E/ecm_db/connection_count_simple)")"
+	else
+		json_add_boolean ecm_running 0
+	fi
+	/etc/init.d/qca-nss-ecm enabled 2>/dev/null && json_add_boolean ecm_boot_enabled 1 || json_add_boolean ecm_boot_enabled 0
+	json_add_int conntrack "$(num "$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null)")"
+	json_add_string fw4_flow_offloading "$(uci -q get firewall.@defaults[0].flow_offloading || echo 0)"
+	json_dump
+}
+
+port_obj() { # name speed duplex link rx tx
+	json_add_object
+	json_add_string name "$1"; json_add_string speed "$2"; json_add_string duplex "$3"; json_add_string link "$4"
+	[ -n "$5" ] && json_add_string rx_bytes "$5"
+	[ -n "$6" ] && json_add_string tx_bytes "$6"
+	json_close_object
+}
+
+m_ports() {
+	local s d l p
+	json_init
+	json_add_array ports
+	if [ -d /sys/class/net/eth0 ]; then
+		s="$(cat /sys/class/net/eth0/speed 2>/dev/null)"; d="$(cat /sys/class/net/eth0/duplex 2>/dev/null)"
+		l="$(cat /sys/class/net/eth0/carrier 2>/dev/null)"
+		port_obj "wan(eth0)" "${s:-unknown}" "${d:-unknown}" "${l:-0}" \
+			"$(cat /sys/class/net/eth0/statistics/rx_bytes 2>/dev/null)" "$(cat /sys/class/net/eth0/statistics/tx_bytes 2>/dev/null)"
+	fi
+	if command -v ssdk_sh >/dev/null 2>&1; then
+		for p in 1 2 3 4; do
+			l="$(ssdk_sh port linkstatus get $p 2>/dev/null | grep -i status | tail -n1 | sed 's/.*:[[:space:]]*//')"
+			s="$(ssdk_sh port speed get $p 2>/dev/null | grep -i speed | tail -n1 | sed 's/.*:[[:space:]]*//')"
+			d="$(ssdk_sh port duplex get $p 2>/dev/null | grep -i duplex | tail -n1 | sed 's/.*:[[:space:]]*//')"
+			port_obj "switch-port$p" "${s:-unknown}" "${d:-unknown}" "${l:-unknown}"
+		done
+	fi
+	json_close_array
+	if [ -d /sys/class/net/eth1 ]; then
+		json_add_string lan_uplink_rx_bytes "$(cat /sys/class/net/eth1/statistics/rx_bytes 2>/dev/null)"
+		json_add_string lan_uplink_tx_bytes "$(cat /sys/class/net/eth1/statistics/tx_bytes 2>/dev/null)"
+	fi
+	json_dump
+}
+
+case "$1" in
+	list)
+		echo '{ "status": {}, "nss": {}, "ports": {} }'
+		;;
+	call)
+		case "$2" in
+			status) m_status ;;
+			nss)    m_nss ;;
+			ports)  m_ports ;;
+			*)      echo '{ "error": "unknown method" }' ;;
+		esac
+		;;
+esac

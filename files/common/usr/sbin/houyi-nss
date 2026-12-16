@@ -1,0 +1,138 @@
+#!/bin/sh
+# houyi-nss — NSS / ECM status, counters, temporary disable and diagnostics.
+#
+#   houyi-nss status            modules, firmware, ECM front-end, connection counts
+#   houyi-nss stats [n]         NSS core counters (ipv4/ipv6/pppoe/n2h/drv/gmac)
+#   houyi-nss conns [n]         first n ECM connection entries (default 40)
+#   houyi-nss ports             WAN (eth0) + LAN switch ports link/speed/duplex
+#   houyi-nss flush             force ECM to re-evaluate all flows
+#   houyi-nss disable [--persist]   stop ECM (all traffic -> Linux slow path)
+#   houyi-nss enable  [--persist]   start ECM again
+#   houyi-nss diag              collect a diagnostic bundle in /tmp
+
+DBG=/sys/kernel/debug
+ECM=$DBG/ecm
+NSS=$DBG/qca-nss-drv
+
+mod() { [ -d "/sys/module/$1" ] && echo loaded || echo absent; }
+rd()  { [ -r "$1" ] && cat "$1" 2>/dev/null || echo "n/a"; }
+
+ecm_count() {
+	# number of connections ECM currently tracks (works on QSDK 12.x ECM)
+	if [ -r "$ECM/ecm_db/connection_count_simple" ]; then
+		cat "$ECM/ecm_db/connection_count_simple"
+	elif [ -x /usr/bin/ecm_dump.sh ]; then
+		/usr/bin/ecm_dump.sh 2>/dev/null | grep -c '^conns.conn'
+	else
+		echo "n/a"
+	fi
+}
+
+cmd_status() {
+	echo "== Modules (IPQ5018)"
+	for m in qca_ssdk qca_nss_dp qca_nss_drv ecm qca_nss_pppoe; do
+		printf '  %-26s %s\n' "$m" "$(mod "$m")"
+	done
+	echo "== NSS firmware"
+	ls -l /lib/firmware/qca-nss0.bin 2>/dev/null | sed 's/^/  /' || echo "  /lib/firmware/qca-nss0.bin missing"
+	dmesg 2>/dev/null | grep -iE 'nss.*(firmware|boot|core|ready)|qca-nss' | tail -n 5 | sed 's/^/  /'
+	echo "== ECM"
+	if [ -d "$ECM" ]; then
+		printf '  front_end ipv4 stopped : %s\n' "$(rd "$ECM/front_end_ipv4_stop")"
+		printf '  front_end ipv6 stopped : %s\n' "$(rd "$ECM/front_end_ipv6_stop")"
+		printf '  accel_delay_pkts       : %s\n' "$(rd "$ECM/ecm_classifier_default/accel_delay_pkts")"
+		printf '  tracked connections    : %s\n' "$(ecm_count)"
+		printf '  NSS ipv4 / ipv6 engine : %s / %s\n' \
+			"$([ -d "$ECM/ecm_nss_ipv4" ] && echo yes || echo no)" \
+			"$([ -d "$ECM/ecm_nss_ipv6" ] && echo yes || echo no)"
+	else
+		echo "  ECM not running (module absent or debugfs not mounted)"
+	fi
+	echo "== Boot enable"
+	[ -x /etc/init.d/qca-nss-ecm ] && { /etc/init.d/qca-nss-ecm enabled && echo "  qca-nss-ecm: enabled at boot" || echo "  qca-nss-ecm: disabled at boot"; }
+	echo "== Conflicting offload (must be 0)"
+	printf '  fw4 flow_offloading=%s flow_offloading_hw=%s\n' \
+		"$(uci -q get firewall.@defaults[0].flow_offloading || echo 0)" \
+		"$(uci -q get firewall.@defaults[0].flow_offloading_hw || echo 0)"
+	echo "== conntrack"
+	printf '  entries %s / max %s\n' "$(rd /proc/sys/net/netfilter/nf_conntrack_count)" "$(rd /proc/sys/net/netfilter/nf_conntrack_max)"
+}
+
+cmd_stats() {
+	for s in ipv4 ipv6 pppoe n2h drv gmac eth_rx; do
+		[ -r "$NSS/stats/$s" ] || continue
+		echo "===== $s"
+		head -n "${1:-40}" "$NSS/stats/$s"
+	done
+	[ -d "$NSS/stats" ] || echo "NSS stats not available ($NSS/stats)"
+}
+
+cmd_conns() {
+	if [ -x /usr/bin/ecm_dump.sh ]; then
+		/usr/bin/ecm_dump.sh 2>/dev/null | grep -E '^conns\.conn\.[0-9]+\.(protocol|ip_version|from_node|to_node|.*address|.*port|accel|feci)' | head -n "${1:-40}"
+	else
+		echo "ecm_dump.sh not available"
+	fi
+}
+
+cmd_ports() {
+	echo "== WAN (eth0, IPQ5018 internal GE PHY)"
+	if command -v ethtool >/dev/null; then
+		ethtool eth0 2>/dev/null | grep -E 'Speed|Duplex|Link detected' | sed 's/^[[:space:]]*/  /'
+	else
+		printf '  carrier=%s\n' "$(rd /sys/class/net/eth0/carrier)"
+	fi
+	echo "== LAN (QCA8337 via SSDK; the board labels may map to ports 1-3)"
+	if command -v ssdk_sh >/dev/null; then
+		for p in 1 2 3 4; do
+			l="$(ssdk_sh port linkstatus get $p 2>/dev/null | grep -i 'status' | tail -n1 | sed 's/.*://')"
+			s="$(ssdk_sh port speed get $p 2>/dev/null | grep -i 'speed' | tail -n1 | sed 's/.*://')"
+			d="$(ssdk_sh port duplex get $p 2>/dev/null | grep -i 'duplex' | tail -n1 | sed 's/.*://')"
+			printf '  switch port %s: link=%s speed=%s duplex=%s\n' "$p" "${l:-?}" "${s:-?}" "${d:-?}"
+		done
+	else
+		echo "  ssdk_sh not installed (package qca-ssdk-shell)"
+	fi
+}
+
+ecm_ctl() { # start|stop [--persist]
+	[ -x /etc/init.d/qca-nss-ecm ] || { echo "qca-nss-ecm not installed"; return 1; }
+	/etc/init.d/qca-nss-ecm "$1"
+	if [ "$2" = "--persist" ]; then
+		if [ "$1" = "start" ]; then
+			/etc/init.d/qca-nss-ecm enable
+		else
+			/etc/init.d/qca-nss-ecm disable
+		fi
+		echo "boot setting changed"
+	else
+		echo "temporary until next reboot (add --persist to keep)"
+	fi
+}
+
+cmd_diag() {
+	d="/tmp/houyi-nss-diag-$(date +%Y%m%d-%H%M%S)"
+	mkdir -p "$d"
+	cmd_status > "$d/status.txt" 2>&1
+	cmd_stats 200 > "$d/stats.txt" 2>&1
+	cmd_ports > "$d/ports.txt" 2>&1
+	/usr/bin/ecm_dump.sh > "$d/ecm_dump.txt" 2>&1
+	dmesg > "$d/dmesg.txt" 2>&1
+	logread > "$d/logread.txt" 2>&1
+	nft list ruleset > "$d/nft.txt" 2>&1
+	ip rule > "$d/ip-rule.txt" 2>&1; ip route show table all > "$d/ip-route.txt" 2>&1
+	tar -czf "$d.tar.gz" -C /tmp "$(basename "$d")" && rm -rf "$d"
+	echo "diagnostics: $d.tar.gz"
+}
+
+case "$1" in
+	status|"") cmd_status ;;
+	stats)     cmd_stats "$2" ;;
+	conns)     cmd_conns "$2" ;;
+	ports)     cmd_ports ;;
+	flush)     /usr/share/houyi/ecm-flush.sh && echo "ECM flows defuncted" ;;
+	disable)   ecm_ctl stop "$2" ;;
+	enable)    ecm_ctl start "$2" ;;
+	diag)      cmd_diag ;;
+	*) sed -n '2,12p' "$0"; exit 1 ;;
+esac

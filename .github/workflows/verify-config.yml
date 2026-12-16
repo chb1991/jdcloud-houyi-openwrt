@@ -1,0 +1,69 @@
+name: Verify Configs & Patches (Fast Gate)
+
+# Fast (~3 min) verification of pinned commits, patch application, shell/python
+# syntax, and Kconfig dependency resolution (`make defconfig` + check-config.sh)
+# for both Standard NSS and Wired NSS editions. Does NOT publish releases.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "sources.lock"
+      - "configs/**"
+      - "patches/**"
+      - "files/**"
+      - "scripts/**"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.edition }}, kernel ${{ matrix.kernel }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edition: standard
+            kernel: "6.12"
+          - edition: wired
+            kernel: "6.12"
+          - edition: wired
+            kernel: "6.18"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install host prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gawk gettext git libncurses-dev libssl-dev \
+            python3 python3-yaml rsync unzip zlib1g-dev file wget dash
+          git config --global advice.detachedHead false
+
+      - name: Lint scripts, JSON and workflows
+        run: |
+          python3 -m py_compile scripts/check-images.py
+          python3 -m json.tool files/common/usr/share/rpcd/acl.d/houyi-monitor.json > /dev/null
+          for y in .github/workflows/*.yml; do
+            python3 -c "import yaml, sys; yaml.safe_load(open(sys.argv[1]))" "$y"
+          done
+          for f in scripts/*.sh; do bash -n "$f"; done
+          while IFS= read -r -d '' f; do
+            if head -n1 "$f" | grep -q '^#!/bin/sh'; then
+              dash -n "$f"
+            fi
+          done < <(find scripts/device files -type f -print0)
+
+      - name: Prepare source, apply patches, expand Kconfig & assert contract
+        env:
+          EDITION: ${{ matrix.edition }}
+          SOURCE: lean
+          KERNEL: ${{ matrix.kernel }}
+          ALL_KMODS: "true"
+          VERSION: "0.1.0-verify"
+        run: |
+          bash scripts/prepare-source.sh

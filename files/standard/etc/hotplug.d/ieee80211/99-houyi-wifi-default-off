@@ -1,0 +1,17 @@
+#!/bin/sh
+# Standard NSS edition: Wi-Fi drivers are present but every radio starts
+# DISABLED. Runs whenever a wiphy appears; marks each radio once so that a
+# radio the owner later enables in LuCI is not switched off again.
+
+[ "$ACTION" = "add" ] || exit 0
+[ -f /etc/config/wireless ] || exit 0
+
+changed=0
+for r in $(uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-device$/\1/p"); do
+	[ "$(uci -q get wireless.$r.houyi_policy)" = "applied" ] && continue
+	uci -q set wireless.$r.disabled='1'
+	uci -q set wireless.$r.houyi_policy='applied'
+	changed=1
+done
+[ "$changed" = 1 ] && uci -q commit wireless && logger -t houyi "Wi-Fi radios disabled by default (pure wired policy)"
+exit 0

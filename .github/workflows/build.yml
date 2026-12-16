@@ -1,0 +1,226 @@
+name: Build HouyiWrt (JDCloud RE-CS-03)
+
+# Manual builds only: no schedule, no push trigger, no "follow latest".
+on:
+  workflow_dispatch:
+    inputs:
+      edition:
+        description: "Edition: standard (Wi-Fi drivers kept, radios off) / wired (no Wi-Fi stack)"
+        type: choice
+        options: [standard, wired]
+        default: standard
+      source:
+        description: "Source tree (lean = Lean LEDE, default; backup-nss-edma = fallback, see docs)"
+        type: choice
+        options: [lean, backup-nss-edma]
+        default: lean
+      lede_commit:
+        description: "Override Lean LEDE commit (empty = sources.lock)"
+        type: string
+        default: ""
+      kernel:
+        description: "Kernel for Lean qualcommax (6.12 = Lean testing kernel, recommended; 6.18 = Lean default)"
+        type: choice
+        options: ["6.12", "6.18"]
+        default: "6.12"
+      all_kmods:
+        description: "Build every kmod of this kernel as packages (kmod archive / package feed)"
+        type: boolean
+        default: true
+      lan_ip:
+        description: "Default LAN IPv4 address"
+        type: string
+        default: "192.168.10.1"
+      ecm_default:
+        description: "NSS ECM acceleration at first boot"
+        type: choice
+        options: [enabled, disabled]
+        default: enabled
+      version:
+        description: "Firmware version (e.g. 0.1.0-rc1). Used for file names and the release tag"
+        type: string
+        required: true
+        default: "0.1.0-rc1"
+      create_release:
+        description: "Publish a GitHub Release (draft + prerelease) after a successful build"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: houyi-${{ inputs.source }}-${{ inputs.edition }}
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Shanghai
+  EDITION: ${{ inputs.edition }}
+  SOURCE: ${{ inputs.source }}
+  KERNEL: ${{ inputs.kernel }}
+  ALL_KMODS: ${{ inputs.all_kmods }}
+  LAN_IP: ${{ inputs.lan_ip }}
+  ECM_DEFAULT: ${{ inputs.ecm_default }}
+  VERSION: ${{ inputs.version }}
+  LEDE_COMMIT_OVERRIDE: ${{ inputs.lede_commit }}
+  WORKDIR: ${{ github.workspace }}/openwrt
+
+jobs:
+  build:
+    name: ${{ inputs.source }} / ${{ inputs.edition }} / ${{ inputs.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    outputs:
+      artifact: ${{ steps.meta.outputs.artifact }}
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate inputs
+        run: |
+          [[ "$VERSION" =~ ^[A-Za-z0-9._+-]+$ ]] || { echo "bad version"; exit 1; }
+          [[ "$LAN_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || { echo "bad lan_ip"; exit 1; }
+          if [ -n "$LEDE_COMMIT_OVERRIDE" ]; then
+            [[ "$LEDE_COMMIT_OVERRIDE" =~ ^[0-9a-f]{7,40}$ ]] || { echo "lede_commit must be a hex commit id"; exit 1; }
+          fi
+
+      - name: Free disk space (preinstalled SDKs only)
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+                      /usr/local/share/boost /usr/local/.ghcup /usr/share/swift || true
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
+
+      - name: Install build dependencies (Ubuntu archive only)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git \
+            libncurses-dev libssl-dev python3 python3-setuptools python3-pyelftools rsync swig \
+            unzip zlib1g-dev file wget zstd xz-utils ccache libelf-dev
+          git config --global advice.detachedHead false
+
+      - name: Prepare pinned source, patches, feeds, config
+        run: |
+          mkdir -p logs
+          bash scripts/prepare-source.sh 2>&1 | tee logs/01-prepare.log
+          exit "${PIPESTATUS[0]}"
+
+      - name: Restore download / ccache cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            openwrt/dl
+            openwrt/.ccache
+          key: houyi-${{ inputs.source }}-${{ hashFiles('sources.lock') }}-${{ inputs.kernel }}-${{ inputs.edition }}-${{ github.run_id }}
+          restore-keys: |
+            houyi-${{ inputs.source }}-${{ hashFiles('sources.lock') }}-${{ inputs.kernel }}-${{ inputs.edition }}-
+            houyi-${{ inputs.source }}-${{ hashFiles('sources.lock') }}-
+
+      - name: Download sources (hash-verified by OpenWrt Makefiles)
+        working-directory: openwrt
+        run: |
+          make download -j8 2>&1 | tee ../logs/02-download.log
+          find dl -size -1024c -type f -print -delete
+
+      - name: Build
+        id: build
+        working-directory: openwrt
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+        run: |
+          echo "threads: $(nproc)"
+          set -o pipefail
+          if ! make -j"$(nproc)" world 2>&1 | tee ../logs/03-build.log | grep -E '^(make\[|ERROR|time:)' | tail -n 200; then
+            echo "::warning::parallel build failed, retrying single-threaded for a readable log"
+            make -j1 V=s world 2>&1 | tee ../logs/04-build-verbose.log | tail -n 400
+            exit "${PIPESTATUS[0]}"
+          fi
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failure-logs-${{ inputs.source }}-${{ inputs.edition }}-${{ github.run_id }}
+          path: |
+            logs/
+            openwrt/logs/
+            openwrt/.config
+            openwrt/.config.seed
+          retention-days: 14
+
+      - name: Collect and statically check artifacts
+        id: meta
+        run: |
+          OUT="out/houyi-${VERSION}-${SOURCE}-${EDITION}"
+          bash scripts/collect-artifacts.sh "$WORKDIR" "$OUT" "$EDITION" "$VERSION" "$SOURCE" 2>&1 | tee logs/05-collect.log
+          test "${PIPESTATUS[0]}" -eq 0
+          tar -C logs -czf "$OUT/build-logs.tar.gz" .
+          ( cd "$OUT" && sha256sum build-logs.tar.gz >> sha256sums )
+          echo "dir=$OUT" >> "$GITHUB_OUTPUT"
+          echo "artifact=houyi-${VERSION}-${SOURCE}-${EDITION}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### HouyiWrt ${VERSION} (${SOURCE} / ${EDITION} / kernel ${KERNEL})"
+            echo '```'
+            cat "$OUT/IMAGE-TYPES.txt"
+            tail -n 25 "$OUT/image-check.txt"
+            echo '```'
+            echo "Status: **compiled + static checks only — NOT hardware verified.**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.meta.outputs.artifact }}
+          path: ${{ steps.meta.outputs.dir }}
+          retention-days: 30
+
+  release:
+    name: Draft release
+    needs: build
+    if: ${{ inputs.create_release }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download artifact
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: dist
+
+      - name: Create draft pre-release with gh (preinstalled, no third-party action)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${VERSION}-${SOURCE}-${EDITION}"
+          {
+            echo "## HouyiWrt ${VERSION} — ${EDITION} (${SOURCE}, kernel ${KERNEL})"
+            echo
+            echo "> **Status: compiled + static checks passed. NOT verified on real hardware.**"
+            echo "> Read 07-flashing.md and 08-backup-rollback.md BEFORE flashing. Never use sysupgrade -F."
+            echo
+            echo '### Pinned sources'
+            echo '```'
+            grep -E '^(LEDE_|FEED_|BACKUP_)' dist/sources.lock
+            echo '```'
+            echo '### Resolved feeds'
+            echo '```'
+            cat dist/feeds.resolved.txt 2>/dev/null || cat dist/feeds.buildinfo
+            echo '```'
+            echo '### Image types'
+            echo '```'
+            cat dist/IMAGE-TYPES.txt
+            echo '```'
+            echo '### Static image check'
+            echo '```'
+            tail -n 30 dist/image-check.txt
+            echo '```'
+            echo '### Verify downloads'
+            echo '`sha256sum -c sha256sums` (Linux) or `Get-FileHash -Algorithm SHA256 <file>` (Windows).'
+          } > notes.md
+          gh release create "$TAG" dist/* --draft --prerelease --title "HouyiWrt ${VERSION} ${EDITION} (${SOURCE})" --notes-file notes.md

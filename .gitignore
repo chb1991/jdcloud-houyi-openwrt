@@ -1,0 +1,27 @@
+# Build workdirs & outputs
+/openwrt/
+/out/
+/dist/
+/logs/
+/*.tar.gz
+
+# CRITICAL: never commit device backups, probe output bundles, ART/calibration, or keys!
+houyi-backup-*/
+*houyi-backup*.tar*
+houyi-probe-*/
+houyi-probe-*.tar*
+*PRIVATE*
+*ART*.bin
+*art*.bin
+*MIBIB*.bin
+*BOOTCONFIG*.bin
+*APPSBL*.bin
+*GPT-*.bin
+*gpt*.bin
+*gpt*.dmp
+*sysupgrade-config-backup*
+*.key
+*.pem
+id_rsa*
+id_ed25519*
+.env

@@ -1,0 +1,31 @@
+#!/bin/sh /etc/rc.common
+# houyi-nss-guard: event driven (no polling) ECM consistency guard.
+#  * at boot, after PassWall's start delay, defunct flows that were accelerated
+#    before the proxy rules existed;
+#  * whenever the passwall / firewall / network config is applied (LuCI
+#    "Save & Apply", reload_config), defunct flows immediately and again after
+#    PassWall has had time to rebuild its nftables sets.
+
+START=99
+USE_PROCD=1
+
+FLUSH=/usr/share/houyi/ecm-flush.sh
+
+boot_delay() {
+	local d
+	d="$(uci -q get passwall.@global_delay[0].start_delay)"
+	case "$d" in ''|*[!0-9]*) d=60 ;; esac
+	echo $((d + 30))
+}
+
+start_service() {
+	# one-shot, not a daemon: schedule the post-boot flush and return
+	[ -x "$FLUSH" ] && "$FLUSH" "$(boot_delay)"
+}
+
+service_triggers() {
+	procd_add_config_trigger "config.change" "passwall" "$FLUSH" 0
+	procd_add_config_trigger "config.change" "passwall" "$FLUSH" 20
+	procd_add_config_trigger "config.change" "firewall" "$FLUSH" 0
+	procd_add_config_trigger "config.change" "network" "$FLUSH" 15
+}

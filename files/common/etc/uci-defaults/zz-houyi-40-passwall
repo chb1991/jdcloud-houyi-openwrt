@@ -1,0 +1,24 @@
+#!/bin/sh
+# Houyi defaults (4/6): PassWall safety defaults. No nodes, no subscriptions.
+[ -f /etc/config/passwall ] || exit 0
+
+uci -q batch <<-'EOF'
+	set passwall.@global[0].enabled='0'
+	set passwall.@global[0].socks_enabled='0'
+	set passwall.@global[0].localhost_proxy='0'
+	set passwall.@global_forwarding[0].udp_no_redir_ports='3478,41641'
+EOF
+uci -q commit passwall
+
+# localhost_proxy=0 : traffic originated by the router itself (tailscaled
+#   control/DERP/STUN, NTP, opkg) never enters PassWall's OUTPUT chains.
+# udp_no_redir_ports: LAN clients that run their own Tailscale keep STUN (3478)
+#   and the default WireGuard port (41641) out of the UDP transparent proxy.
+# LAN / CGNAT (100.64.0.0/10) / ULA (fc00::/7) are already in PassWall's
+#   built-in lanlist_ipv4/ipv6 and therefore always direct.
+
+R=/usr/share/passwall/rules/direct_host
+if [ -f "$R" ] && ! grep -qx 'tailscale.com' "$R"; then
+	printf '\n# Tailscale control plane / login / DERP (houyi default)\ntailscale.com\ntailscale.io\nts.net\n' >> "$R"
+fi
+exit 0

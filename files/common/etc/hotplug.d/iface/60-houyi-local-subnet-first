@@ -1,0 +1,42 @@
+#!/bin/sh
+# Keep traffic to directly connected LAN subnets in the main routing table,
+# even when Tailscale (--accept-routes) installs an overlapping route in its
+# table 52 (ip rule pref 5270). Rule pref 5200 is evaluated before Tailscale's
+# rules (5210-5270). Pure event driven: runs on interface ifup/ifdown only.
+
+[ "$ACTION" = ifup ] || [ "$ACTION" = ifdown ] || [ "$ACTION" = ifupdate ] || exit 0
+[ -n "$INTERFACE" ] || exit 0
+case "$INTERFACE" in
+	lan|lan[0-9]*|br_lan) ;;
+	*) exit 0 ;;
+esac
+
+. /lib/functions/network.sh
+PREF=5200
+TAG="houyi-localfirst"
+
+network_flush_cache
+network_get_subnets subnets "$INTERFACE"
+network_get_subnets6 subnets6 "$INTERFACE"
+
+apply() { # family subnet
+	local fam="$1" net="$2" base
+	case "$net" in */*) ;; *) return ;; esac
+	if [ "$fam" = "-4" ]; then
+		# normalise 192.168.10.1/24 -> network address via ipcalc.sh
+		eval "$(/bin/ipcalc.sh "$net" 2>/dev/null)"
+		[ -n "$NETWORK" ] && [ -n "$PREFIX" ] && net="$NETWORK/$PREFIX"
+	fi
+	ip "$fam" rule del to "$net" lookup main pref "$PREF" 2>/dev/null
+	if [ "$ACTION" != ifdown ]; then
+		ip "$fam" rule add to "$net" lookup main pref "$PREF" && \
+			logger -t "$TAG" "ip $fam rule: to $net lookup main pref $PREF"
+	fi
+}
+
+for n in $subnets; do apply -4 "$n"; done
+for n in $subnets6; do
+	case "$n" in fe80:*) continue ;; esac
+	apply -6 "$n"
+done
+exit 0

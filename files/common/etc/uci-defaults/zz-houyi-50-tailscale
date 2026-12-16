@@ -1,0 +1,47 @@
+#!/bin/sh
+# Houyi defaults (5/6): Tailscale plumbing. Nothing is advertised or accepted
+# automatically: run `tailscale up ...` yourself (see docs/06-passwall-tailscale.md).
+[ -x /usr/sbin/tailscaled ] || exit 0
+
+uci -q batch <<-'EOF'
+	set tailscale.settings.fw_mode='nftables'
+	set tailscale.settings.log_stdout='0'
+	set tailscale.settings.log_stderr='1'
+	set tailscale.settings.no_logs_no_support='1'
+EOF
+uci -q commit tailscale
+
+# Same object names as luci-app-tailscale-community uses, so the LuCI page
+# recognises them instead of creating duplicates.
+if ! uci -q get network.tailscale >/dev/null; then
+	uci -q batch <<-'EOF'
+		set network.tailscale=interface
+		set network.tailscale.proto='none'
+		set network.tailscale.device='tailscale0'
+	EOF
+	uci -q commit network
+fi
+
+if ! uci -q show firewall | grep -q "\.name='tailscale'$"; then
+	# input ACCEPT : manage the router (LuCI/SSH/ubus) over the tailnet
+	# forward REJECT + no tailscale->wan forwarding : NOT an exit node by default
+	# masq 1 : LAN clients reach remote advertised subnets via the router's 100.x
+	uci -q batch <<-'EOF'
+		add firewall zone
+		set firewall.@zone[-1].name='tailscale'
+		set firewall.@zone[-1].input='ACCEPT'
+		set firewall.@zone[-1].output='ACCEPT'
+		set firewall.@zone[-1].forward='REJECT'
+		set firewall.@zone[-1].masq='1'
+		set firewall.@zone[-1].mtu_fix='1'
+		add_list firewall.@zone[-1].network='tailscale'
+		add firewall forwarding
+		set firewall.@forwarding[-1].src='tailscale'
+		set firewall.@forwarding[-1].dest='lan'
+		add firewall forwarding
+		set firewall.@forwarding[-1].src='lan'
+		set firewall.@forwarding[-1].dest='tailscale'
+	EOF
+	uci -q commit firewall
+fi
+exit 0

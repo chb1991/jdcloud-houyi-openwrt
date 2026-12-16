@@ -1,0 +1,46 @@
+#!/bin/sh
+# Houyi defaults (1/6): system, time, logging, LuCI language.
+# Runs once on first boot (uci-defaults). Idempotent.
+
+uci -q batch <<-'EOF'
+	set system.@system[0].hostname='Houyi'
+	set system.@system[0].timezone='CST-8'
+	set system.@system[0].zonename='Asia/Shanghai'
+	set system.@system[0].log_size='256'
+	delete system.@system[0].log_file
+	set system.@system[0].cronloglevel='9'
+	set system.ntp=timeserver
+	set system.ntp.enabled='1'
+	set system.ntp.enable_server='0'
+	delete system.ntp.server
+	add_list system.ntp.server='ntp.aliyun.com'
+	add_list system.ntp.server='ntp.tencent.com'
+	add_list system.ntp.server='ntp.ntsc.ac.cn'
+	add_list system.ntp.server='cn.pool.ntp.org'
+EOF
+uci -q commit system
+
+# Logs stay in RAM (logd ring buffer, 256 KiB). No log_file -> no periodic eMMC writes.
+
+if uci -q get luci.main >/dev/null; then
+	uci -q set luci.main.lang='zh_cn'
+	uci -q set luci.main.mediaurlbase='/luci-static/bootstrap'
+	uci -q commit luci
+fi
+
+# HTTP and HTTPS both stay available on LAN (Homelab Portal compatibility).
+if uci -q get uhttpd.main >/dev/null; then
+	uci -q set uhttpd.main.redirect_https='0'
+	uci -q set uhttpd.main.rfc1918_filter='1'
+	uci -q commit uhttpd
+fi
+
+# Keep package signature verification ON (Lean's default-settings removes it;
+# this firmware does not ship default-settings).
+if [ -f /etc/opkg.conf ] && ! grep -q '^option check_signature' /etc/opkg.conf; then
+	echo 'option check_signature' >> /etc/opkg.conf
+fi
+
+# No generic default password is set. The root password is empty until the
+# owner sets one (LuCI shows a warning; SSH/LuCI are reachable from LAN only).
+exit 0
