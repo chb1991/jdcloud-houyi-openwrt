@@ -26,7 +26,7 @@ param(
   [string]$User = "root",
   [int]$Port = 22,
   [string]$OutDir = "",
-  [int]$MaxPartitionMB = 600,
+  [int]$MaxPartitionMB = 200,
   [string]$IdentityFile = "",
   [switch]$IgnoreKnownHosts
 )
@@ -71,8 +71,14 @@ TOTAL=$(cat /sys/block/$DISK/size)
 printf 'HOUYI-INFO disk=%s sectors=%s board=%s kernel=%s arch=%s\n' "$DISK" "$TOTAL" \
   "$(cat /tmp/sysinfo/board_name 2>/dev/null | tr ' ' '_')" "$(uname -r)" "$(uname -m)"
 
-for p in /sys/class/block/${DISK}p*; do
+# Sort partitions numerically by PARTN (1..N) instead of lexical p1,p10..p2,p20
+PARTS=$(for p in /sys/class/block/${DISK}p*; do
   [ -d "$p" ] || continue
+  idx=$(grep '^PARTN=' "$p/uevent" | cut -d= -f2)
+  printf '%03d %s\n' "$idx" "$p"
+done | sort -n | awk '{print $2}')
+
+for p in $PARTS; do
   dev=$(basename "$p")
   name=$(grep '^PARTNAME=' "$p/uevent" | cut -d= -f2- | tr ' /' '__')
   [ -n "$name" ] || name="noname_$dev"
@@ -82,12 +88,17 @@ done
 emit_range "GPT-primary" "/dev/$DISK" 0 34
 emit_range "GPT-backup"  "/dev/$DISK" $((TOTAL - 33)) 33
 
-for p in /sys/class/block/${DISK}p*; do
-  [ -d "$p" ] || continue
+for p in $PARTS; do
   dev=$(basename "$p")
   name=$(grep '^PARTNAME=' "$p/uevent" | cut -d= -f2- | tr ' /' '__')
   [ -n "$name" ] || name="noname_$dev"
   st=$(cat "$p/start"); sz=$(cat "$p/size")
+  case "$name" in
+    swap|log|plugin|storage)
+      printf 'HOUYI-SKIP %s %s %s %s %s\n' "$name" "$dev" "$st" "$sz" "$(( sz * 512 ))"
+      continue
+      ;;
+  esac
   if [ $(( sz * 512 )) -le "$LIMIT" ]; then
     emit_part "$name" "$dev" "$st" "$sz"
   else
@@ -106,7 +117,7 @@ $remote = $remote.Replace("__LIMIT__", [string]$maxBytes).Replace("`r`n", "`n")
 
 # ---------------------------------------------------------------- ssh process
 $hostKeyOpt = if ($IgnoreKnownHosts) { @("-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL") } else { @("-o", "StrictHostKeyChecking=accept-new") }
-$sshArgs = @("-p", "$Port", "-o", "ServerAliveInterval=15") + $hostKeyOpt
+$sshArgs = @("-p", "$Port", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=10") + $hostKeyOpt
 if ($IdentityFile) { $sshArgs += @("-i", $IdentityFile) }
 $sshArgs += @("$User@$Router", "sh -s")
 
