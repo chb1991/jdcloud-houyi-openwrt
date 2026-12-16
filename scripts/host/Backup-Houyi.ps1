@@ -27,7 +27,8 @@ param(
   [int]$Port = 22,
   [string]$OutDir = "",
   [int]$MaxPartitionMB = 600,
-  [string]$IdentityFile = ""
+  [string]$IdentityFile = "",
+  [switch]$IgnoreKnownHosts
 )
 
 $ErrorActionPreference = "Stop"
@@ -104,7 +105,8 @@ printf 'HOUYI-END\n'
 $remote = $remote.Replace("__LIMIT__", [string]$maxBytes).Replace("`r`n", "`n")
 
 # ---------------------------------------------------------------- ssh process
-$sshArgs = @("-p", "$Port", "-o", "ServerAliveInterval=15", "-o", "StrictHostKeyChecking=accept-new")
+$hostKeyOpt = if ($IgnoreKnownHosts) { @("-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL") } else { @("-o", "StrictHostKeyChecking=accept-new") }
+$sshArgs = @("-p", "$Port", "-o", "ServerAliveInterval=15") + $hostKeyOpt
 if ($IdentityFile) { $sshArgs += @("-i", $IdentityFile) }
 $sshArgs += @("$User@$Router", "sh -s")
 
@@ -216,7 +218,7 @@ if ($skipped.Count -gt 0) { $ref.Add("# Skipped (larger than limit): "); foreach
 Write-Host ""
 Write-Host "Backup folder: $OutDir"
 Write-Host ("Files: {0}   Skipped: {1}   SHA256 errors: {2}" -f $sums.Count, $skipped.Count, $errors)
-if ($errors -gt 0 -or $proc.ExitCode -ne 0) {
+if ($errors -gt 0 -or $proc.ExitCode -ne 0 -or $sums.Count -eq 0) {
   Write-Host "BACKUP INCOMPLETE OR CORRUPTED - do NOT proceed with any flashing." -ForegroundColor Red
   exit 1
 }
