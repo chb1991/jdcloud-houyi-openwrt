@@ -1,0 +1,26 @@
+diff --git a/target/linux/qualcommax/patches-6.12/0603-5-qca-nss-clients-add-vxlan-support.patch b/target/linux/qualcommax/patches-6.12/0603-5-qca-nss-clients-add-vxlan-support.patch
+index 1cfe08d..2f207cb 100644
+--- a/target/linux/qualcommax/patches-6.12/0603-5-qca-nss-clients-add-vxlan-support.patch
++++ b/target/linux/qualcommax/patches-6.12/0603-5-qca-nss-clients-add-vxlan-support.patch
+@@ -51,7 +51,7 @@
+ +
+ +	hash_index = fdb_head_index(vxlan, mac, vni);
+ +	spin_lock_bh(&vxlan->hash_lock[hash_index]);
+-+	vxlan_find_mac(vxlan, mac, vni);
+++	vxlan_find_mac_tx(vxlan, mac, vni);
+ +	spin_unlock_bh(&vxlan->hash_lock[hash_index]);
+ +}
+ +EXPORT_SYMBOL(vxlan_fdb_update_mac);
+diff --git a/target/linux/qualcommax/patches-6.18/0603-5-qca-nss-clients-add-vxlan-support.patch b/target/linux/qualcommax/patches-6.18/0603-5-qca-nss-clients-add-vxlan-support.patch
+index 2ac1448..53a6abd 100644
+--- a/target/linux/qualcommax/patches-6.18/0603-5-qca-nss-clients-add-vxlan-support.patch
++++ b/target/linux/qualcommax/patches-6.18/0603-5-qca-nss-clients-add-vxlan-support.patch
+@@ -51,7 +51,7 @@
+ +
+ +	hash_index = fdb_head_index(vxlan, mac, vni);
+ +	spin_lock_bh(&vxlan->hash_lock[hash_index]);
+-+	vxlan_find_mac(vxlan, mac, vni);
+++	vxlan_find_mac_tx(vxlan, mac, vni);
+ +	spin_unlock_bh(&vxlan->hash_lock[hash_index]);
+ +}
+ +EXPORT_SYMBOL(vxlan_fdb_update_mac);

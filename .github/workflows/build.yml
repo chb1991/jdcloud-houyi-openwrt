@@ -108,7 +108,8 @@ jobs:
           exit "${PIPESTATUS[0]}"
 
       - name: Restore download / ccache cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             openwrt/dl
@@ -135,8 +136,26 @@ jobs:
           if ! make -j"$(nproc)" world 2>&1 | tee ../logs/03-build.log | grep -E '^(make\[|ERROR|time:)' | tail -n 200; then
             echo "::warning::parallel build failed, retrying single-threaded for a readable log"
             make -j1 V=s world 2>&1 | tee ../logs/04-build-verbose.log | tail -n 400
-            exit "${PIPESTATUS[0]}"
+            rc="${PIPESTATUS[0]}"
+            if [ "$rc" -ne 0 ]; then
+              {
+                echo "### Build Error Summary"
+                echo '```'
+                grep -n -C 4 -E 'error:|ERROR:|Patch failed' ../logs/04-build-verbose.log | tail -n 80 || tail -n 60 ../logs/04-build-verbose.log
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit "$rc"
           fi
+
+      - name: Save download / ccache cache (always, even on partial build)
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            openwrt/dl
+            openwrt/.ccache
+          key: ${{ steps.cache-restore.outputs.cache-primary-key }}
 
       - name: Upload failure logs
         if: failure()
