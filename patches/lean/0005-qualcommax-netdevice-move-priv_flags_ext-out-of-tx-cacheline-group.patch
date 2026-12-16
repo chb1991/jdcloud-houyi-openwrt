@@ -1,0 +1,54 @@
+diff --git a/target/linux/qualcommax/patches-6.12/0600-2-qca-nss-ecm-support-PPPOE-offload.patch b/target/linux/qualcommax/patches-6.12/0600-2-qca-nss-ecm-support-PPPOE-offload.patch
+index 75a7de5..a079f27 100644
+--- a/target/linux/qualcommax/patches-6.12/0600-2-qca-nss-ecm-support-PPPOE-offload.patch
++++ b/target/linux/qualcommax/patches-6.12/0600-2-qca-nss-ecm-support-PPPOE-offload.patch
+@@ -510,14 +510,15 @@
+  /* Specifies the type of the struct net_device::ml_priv pointer */
+  enum netdev_ml_priv_type {
+  	ML_PRIV_NONE,
+-@@ -2034,6 +2064,7 @@
+- 		unsigned long		priv_flags:32;
+- 		unsigned long		lltx:1;
+- 	);
++@@ -2076,6 +2106,7 @@
++ #ifdef CONFIG_NET_XGRESS
++ 	struct bpf_mprog_entry __rcu *tcx_ingress;
++ #endif
++ 	__cacheline_group_end(net_device_read_rx);
+ +	unsigned int		priv_flags_ext;
+- 	const struct net_device_ops *netdev_ops;
+- 	const struct header_ops *header_ops;
+- 	struct netdev_queue	*_tx;
++ 
++ 	char			name[IFNAMSIZ];
++ 	struct netdev_name_node	*name_node;
+ --- a/include/linux/ppp_channel.h
+ +++ b/include/linux/ppp_channel.h
+ @@ -19,6 +19,10 @@
+diff --git a/target/linux/qualcommax/patches-6.18/0600-2-qca-nss-ecm-support-PPPOE-offload.patch b/target/linux/qualcommax/patches-6.18/0600-2-qca-nss-ecm-support-PPPOE-offload.patch
+index 4d7a048..f841749 100644
+--- a/target/linux/qualcommax/patches-6.18/0600-2-qca-nss-ecm-support-PPPOE-offload.patch
++++ b/target/linux/qualcommax/patches-6.18/0600-2-qca-nss-ecm-support-PPPOE-offload.patch
+@@ -503,14 +503,15 @@
+  /* Specifies the type of the struct net_device::ml_priv pointer */
+  enum netdev_ml_priv_type {
+  	ML_PRIV_NONE,
+-@@ -2126,6 +2156,7 @@
+- 		unsigned long		lltx:1;
+- 		unsigned long		netmem_tx:1;
+- 	);
++@@ -2169,6 +2199,7 @@
++ #ifdef CONFIG_NET_XGRESS
++ 	struct bpf_mprog_entry __rcu *tcx_ingress;
++ #endif
++ 	__cacheline_group_end(net_device_read_rx);
+ +	unsigned int		priv_flags_ext;
+- 	const struct net_device_ops *netdev_ops;
+- 	const struct header_ops *header_ops;
+- 	struct netdev_queue	*_tx;
++ 
++ 	char			name[IFNAMSIZ];
++ 	struct netdev_name_node	*name_node;
+ --- a/include/linux/ppp_channel.h
+ +++ b/include/linux/ppp_channel.h
+ @@ -19,6 +19,10 @@

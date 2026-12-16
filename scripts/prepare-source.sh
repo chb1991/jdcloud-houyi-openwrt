@@ -6,7 +6,7 @@
 #   EDITION       standard | wired                  (default: standard)
 #   SOURCE        lean | backup-nss-edma            (default: lean)
 #   KERNEL        6.12 | 6.18   (lean only)         (default: 6.12)
-#   ALL_KMODS     true | false                      (default: true)
+#   ALL_KMODS     true | false                      (default: false)
 #   LAN_IP        LAN address baked into defaults   (default: 192.168.10.1)
 #   ECM_DEFAULT   enabled | disabled                (default: enabled)
 #   VERSION       firmware version string           (default: dev-<date>)
@@ -19,7 +19,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EDITION="${EDITION:-standard}"
 SOURCE="${SOURCE:-lean}"
 KERNEL="${KERNEL:-6.12}"
-ALL_KMODS="${ALL_KMODS:-true}"
+ALL_KMODS="${ALL_KMODS:-false}"
 LAN_IP="${LAN_IP:-192.168.10.1}"
 ECM_DEFAULT="${ECM_DEFAULT:-enabled}"
 VERSION="${VERSION:-dev-$(date -u +%Y%m%d)}"

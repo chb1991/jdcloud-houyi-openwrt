@@ -1,0 +1,95 @@
+From: HouyiWrt Maintainers <noreply@localhost>
+Subject: [PATCH 6/6] qca-nss-ecm: do not link builtin ecm.ko against =m optional kmods
+
+When CONFIG_PACKAGE_kmod-qca-nss-ecm=y (ecm.ko installed in the squashfs
+rootfs) and optional kmods are built as standalone packages (=m, either
+explicitly or via CONFIG_ALL_KMODS=y), `ifneq ($(CONFIG_PACKAGE_kmod-foo),)`
+evaluates true for `m`. That compiles ecm.ko with optional interface/classifier
+front-ends (ovpn-link, vxlanmgr, qca-mcs, nat46, macvlan, pppol2tp, gre, sit,
+ip6-tunnel, mscs) whose .ko dependencies are NOT installed in rootfs, causing
+`modprobe ecm` to fail with unresolved symbols at boot.
+
+Gate optional front-ends on `=y` whenever kmod-qca-nss-ecm itself is `=y`,
+while keeping `=y` or `=m` matching when kmod-qca-nss-ecm is `=m`.
+
+diff --git a/package/qca/qca-nss-ecm/Makefile b/package/qca/qca-nss-ecm/Makefile
+index c3017802..a74e90f4 100644
+--- a/package/qca/qca-nss-ecm/Makefile
++++ b/package/qca/qca-nss-ecm/Makefile
+@@ -81,61 +81,63 @@ ifneq ($(CONFIG_IPV6),)
+ ECM_MAKE_OPTS+=ECM_IPV6_ENABLE=y
+ endif
+ 
+-ifneq ($(CONFIG_PACKAGE_kmod-qca-nss-drv-ovpn-link),)
++ecm_dep_on = $(strip $(if $(filter y,$(CONFIG_PACKAGE_kmod-qca-nss-ecm)),$(filter y,$(1)),$(1)))
++
++ifneq ($(call ecm_dep_on,$(CONFIG_PACKAGE_kmod-qca-nss-drv-ovpn-link)),)
+ ECM_MAKE_OPTS+=ECM_INTERFACE_OVPN_ENABLE=y
+ endif
+ 
+-ifneq ($(CONFIG_PACKAGE_kmod-qca-nss-drv-vxlanmgr),)
++ifneq ($(call ecm_dep_on,$(CONFIG_PACKAGE_kmod-qca-nss-drv-vxlanmgr)),)
+ ECM_MAKE_OPTS+=ECM_INTERFACE_VXLAN_ENABLE=y
+ endif
+ 
+-ifneq ($(CONFIG_PACKAGE_kmod-qca-ovsmgr),)
++ifneq ($(call ecm_dep_on,$(CONFIG_PACKAGE_kmod-qca-ovsmgr)),)
+ ECM_MAKE_OPTS+=ECM_INTERFACE_OVS_BRIDGE_ENABLE=y \
+ 			   ECM_CLASSIFIER_OVS_ENABLE=y
+ EXTRA_CFLAGS+= -I$(STAGING_DIR)/usr/include/qca-ovsmgr
+ endif
+ 
+-ifneq ($(CONFIG_PACKAGE_kmod-macvlan),)
++ifneq ($(call ecm_dep_on,$(CONFIG_PACKAGE_kmod-macvlan)),)
+ ECM_MAKE_OPTS+=ECM_INTERFACE_MACVLAN_ENABLE=y
+ endif
+ 
+-ifneq ($(CONFIG_PACKAGE_kmod-qca-mcs),)
++ifneq ($(call ecm_dep_on,$(CONFIG_PACKAGE_kmod-qca-mcs)),)
+ ECM_MAKE_OPTS+=ECM_MULTICAST_ENABLE=y
+ endif
+ 
+-ifneq ($(CONFIG_PACKAGE_kmod-nat46),)
++ifneq ($(call ecm_dep_on,$(CONFIG_PACKAGE_kmod-nat46)),)
+ ECM_MAKE_OPTS+=ECM_INTERFACE_MAP_T_ENABLE=y
+ endif
+ 
+ # Disable ECM IPSec support
+-# ifneq ($(CONFIG_PACKAGE_kmod-ipsec),)
++# ifneq ($(call ecm_dep_on,$(CONFIG_PACKAGE_kmod-ipsec)),)
+ # ECM_MAKE_OPTS+=ECM_INTERFACE_IPSEC_ENABLE=y
+ # endif
+ 
+-ifneq ($(CONFIG_PACKAGE_kmod-pppoe),)
++ifneq ($(call ecm_dep_on,$(CONFIG_PACKAGE_kmod-pppoe)),)
+ ECM_MAKE_OPTS+=ECM_INTERFACE_PPPOE_ENABLE=y \
+ 			   ECM_INTERFACE_PPTP_ENABLE=y \
+ 			   ECM_INTERFACE_PPP_ENABLE=y
+ endif
+ 
+-ifneq ($(CONFIG_PACKAGE_kmod-pppol2tp),)
++ifneq ($(call ecm_dep_on,$(CONFIG_PACKAGE_kmod-pppol2tp)),)
+ ECM_MAKE_OPTS+=ECM_INTERFACE_L2TPV2_ENABLE=y
+ endif
+ 
+-ifneq ($(CONFIG_PACKAGE_kmod-gre)$(CONFIG_PACKAGE_kmod-gre6),)
++ifneq ($(call ecm_dep_on,$(CONFIG_PACKAGE_kmod-gre) $(CONFIG_PACKAGE_kmod-gre6)),)
+ ECM_MAKE_OPTS+=ECM_INTERFACE_GRE_TAP_ENABLE=y \
+ 			   ECM_INTERFACE_GRE_TUN_ENABLE=y
+ endif
+ 
+-ifneq ($(CONFIG_PACKAGE_kmod-sit),)
++ifneq ($(call ecm_dep_on,$(CONFIG_PACKAGE_kmod-sit)),)
+ ECM_MAKE_OPTS+=ECM_INTERFACE_SIT_ENABLE=y
+ endif
+ 
+-ifneq ($(CONFIG_PACKAGE_kmod-ip6-tunnel),)
++ifneq ($(call ecm_dep_on,$(CONFIG_PACKAGE_kmod-ip6-tunnel)),)
+ ECM_MAKE_OPTS+=ECM_INTERFACE_TUNIPIP6_ENABLE=y
+ endif
+ 
+-ifneq ($(CONFIG_PACKAGE_kmod-qca-nss-drv-mscs),)
++ifneq ($(call ecm_dep_on,$(CONFIG_PACKAGE_kmod-qca-nss-drv-mscs)),)
+ ECM_MAKE_OPTS+=ECM_CLASSIFIER_MSCS_ENABLE=y
+ endif
+ 

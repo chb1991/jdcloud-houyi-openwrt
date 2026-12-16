@@ -14,6 +14,10 @@
 
 ### 修复 (Fixed)
 - 新增补丁 `0001-qualcommax-ipq50xx-re-cs-03-fix-network-interfaces.patch`：修复 Lean LEDE `02_network` 将非 DSA 的后羿误配为 `lan1 lan2 lan3` / `wan` 导致有线网口无法桥接通信的致命缺陷，修正为 `eth1` (LAN) / `eth0` (WAN)。
-- 新增补丁 `0002-qualcommax-ipq50xx-re-cs-03-bootconfig-aware-sysupgrade.patch`：修复 Lean LEDE `platform.sh` 未识别 `0:BOOTCONFIG` 双启动槽位的缺陷，增加偏移 `132` 分区名 `"0:HLOS"` 安全校验与主副槽位自动匹配。
+- 新增补丁 `0002-qualcommax-ipq50xx-re-cs-03-bootconfig-aware-sysupgrade.patch`：修复 Lean LEDE `platform.sh` 未识别 `0:BOOTCONFIG` 双启动槽位的缺陷，增加偏移 `132` 分区名 `"0:HLOS"` 安全校验、主副槽位自动匹配与 `CI_DATAPART="rootfs_data"` 持久化分区清理支持。
+- 新增补丁 `0003-qualcommax-ipq50xx-re-cs-03-enable-rootfs-data-partname-scan.patch`：在 `ipq5018-re-cs-03.dts` `bootargs-append` 中启用 `fstools_partname_fallback_scan=1`，确保独立 128 MiB `rootfs_data` (`mmcblk0p22`) 分区自动挂载并持久化 `/overlay`（配合内置 `f2fs` / `ext4` 工具链）。
+- 新增补丁 `0004-qualcommax-vxlan-fix-vxlan_find_mac_tx-for-6.12.122.patch`：修复 Lean `0603-5-qca-nss-clients-add-vxlan-support.patch` 在 Linux `6.12.122` 下因上游函数重命名（`vxlan_find_mac` -> `vxlan_find_mac_tx`）引发的编译失败。
+- 新增补丁 `0005-qualcommax-netdevice-move-priv_flags_ext-out-of-tx-cacheline-group.patch`：修复 Lean `0600-2-qca-nss-ecm-support-PPPOE-offload.patch` 将 `priv_flags_ext` 插入 `net_device_read_tx` 缓存行组导致超出 160 字节静态断言（`BUILD_BUG_ON` in `net/core/dev.c`）的编译失败。
+- 新增补丁 `0006-qualcommax-qca-nss-ecm-avoid-dangling-module-deps-when-builtin.patch`：修复 `qca-nss-ecm/Makefile` 在 `kmod-qca-nss-ecm=y` 且存在可选 `=m` 内核模块时，将未打入固件镜像的模块符号（如 `ovpn-link`、`vxlanmgr`、`qca-mcs`、`nat46` 等）编入 `ecm.ko` 导致启动加载失败的隐患；默认构建配套精选路由 KMOD 归档（`all_kmods=false`），规避 1100+ 无关外设模块拖慢编译。
 - 修复 Lean `ipq50xx/target.mk` 未默认打包 `nss-firmware-ipq5018` 以及开启 `CONFIG_ALL_KMODS=y` 时 `kmod-tls=m` 三态约束将 `kmod-qca-nss-ecm` 和 `kmod-qca-nss-drv-pppoe` 静默降级为 `=m`（移出固件镜像）的问题。
-- 移除 Lean `default-settings` 硬编码通用弱密码与关闭 `opkg` 签名校验的行为，移除冲突的 `luci-app-turboacc` / `luci-app-ssr-plus` 及全部无关重型后台服务。
+- 移除 Lean `default-settings` 硬编码通用弱密码与关闭包签名校验的行为，移除冲突的 `luci-app-turboacc` / `luci-app-ssr-plus` 及全部无关重型后台服务。

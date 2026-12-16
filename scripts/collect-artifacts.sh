@@ -31,7 +31,12 @@ cat "$OUT/IMAGE-TYPES.txt"
 python3 "$ROOT/scripts/check-images.py" "$OUT" --report "$OUT/image-check.txt"
 
 # package feed (all packages built for this firmware, incl. =m optional ones)
-KVER="$(sed -n 's/^kernel - \([^ ]*\).*/\1/p' "$OUT"/*.manifest | head -n1)"
+KVER="$(awk '
+	$1 == "kernel" && $2 == "-" { print $3; exit }
+	$1 == "kernel" && $2 != ""  { print $2; exit }
+	/^kernel-[0-9]/             { sub(/^kernel-/, ""); print $1; exit }
+' "$OUT"/*.manifest | tr '~/' '__' | head -n1)"
+KVER="${KVER:-kernel}"
 tar -C "$WRT/bin" -czf "$OUT/packages-$VERSION-$EDITION.tar.gz" packages targets/qualcommax/ipq50xx/packages
 # kmods matching exactly this kernel build (vermagic) — target packages dir
 tar -C "$T" -czf "$OUT/kmods-$KVER-$EDITION.tar.gz" packages

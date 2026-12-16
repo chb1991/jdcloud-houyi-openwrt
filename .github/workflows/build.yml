@@ -24,9 +24,9 @@ on:
         options: ["6.12", "6.18"]
         default: "6.12"
       all_kmods:
-        description: "Build every kmod of this kernel as packages (kmod archive / package feed)"
+        description: "Build all 1100+ upstream kmods (off = build firmware + curated matching kmod archive)"
         type: boolean
-        default: true
+        default: false
       lan_ip:
         description: "Default LAN IPv4 address"
         type: string
